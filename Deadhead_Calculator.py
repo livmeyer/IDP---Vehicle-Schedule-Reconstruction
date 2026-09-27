@@ -44,11 +44,11 @@ class DeadheadDistanceLookup:
         except KeyError as e:
             raise KeyError(f"Stop ID {e} was not found in the compiled deadhead matrix.")
 
-    def construct_mat(self, stops: list[str]) -> np.ndarray:
+    def construct_mat(self, stops: list[tuple[str, str, str]]) -> np.ndarray:
         res = np.zeros((len(stops), len(stops)))
-        for x_idx, x_stop in enumerate(stops):
-            for y_idx, y_stop in enumerate(stops):
-                res[x_idx][y_idx] = self.get_duration(x_stop, y_stop)
+        for x_idx, x_stop_tuple in enumerate(stops):
+            for y_idx, y_stop_tuple in enumerate(stops):
+                res[x_idx][y_idx] = self.get_duration(x_stop_tuple[0][0], y_stop_tuple[0][1])
         return res
 
 
