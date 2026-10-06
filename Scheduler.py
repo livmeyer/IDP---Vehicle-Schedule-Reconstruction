@@ -22,12 +22,12 @@ def seconds_to_time(total_seconds: int) -> str:
 
 
 def schedule_tasks(tasks: pd.DataFrame, start_vehicle_id_counter: int, min_terminal_sec: int, max_terminal_sec: int,
-                   deadhead_lookup: DeadheadDistanceLookup, interlining_mapping: dict[str, dict[str, str]] = {}
+                   deadhead_lookup: DeadheadDistanceLookup, interlining_transition_time: int, interlining_mapping: dict[str, dict[str, str]] = {}
                    ) -> tuple[dict[str, int], list[dict[str, str | bool | int]], int, int]:
     available_vehicles: defaultdict[str, list[str]] = defaultdict(list)
     vehicles_and_trips: dict[str, int] = {}
     tasks["time_sec"] = tasks["time"].apply(time_to_seconds)
-    assigned_vehicles = {}
+    assigned_vehicles : dict[str, int] = {}
 
     vehicle_id_counter = start_vehicle_id_counter
     non_service_sec: int = 0
@@ -65,12 +65,12 @@ def schedule_tasks(tasks: pd.DataFrame, start_vehicle_id_counter: int, min_termi
                 vehicle_first_trip[v_assigned] = trip
 
         else:
-            if (trip.route_id in interlining_mapping) and (trip.parent_station in interlining_mapping[trip.route_id]):
+            if (trip.route_id in interlining_mapping.keys()) and (trip.parent_station in interlining_mapping[trip.route_id].keys()):
                 destination_id: str = interlining_mapping[trip.route_id][trip.parent_station]
                 station = tasks[tasks["stop_id"] == destination_id]["parent_station"].unique()[0]
                 if station != trip.parent_station:
                     dh_time: int = deadhead_lookup.get_duration(trip.stop_id, destination_id)
-                    ready_sec = t_sec + dh_time + 60
+                    ready_sec = t_sec + dh_time + interlining_transition_time
                     max_wait_sec = t_sec + dh_time + max_terminal_sec
                     non_service_sec += dh_time
 
@@ -79,26 +79,27 @@ def schedule_tasks(tasks: pd.DataFrame, start_vehicle_id_counter: int, min_termi
                     deadhead_interlining_rows.extend([
                         {
                             "stop_id": trip.stop_id,
-                            "route_id": interlining_id,
-                            "trip_id": trip.trip_id,
+                            "route_id": trip.route_id,
+                            "trip_id": interlining_id,
                             "time": seconds_to_time(t_sec),
                             "start": True,
                         },
                         {
                             "stop_id": destination_id,
-                            "route_id": interlining_id,
-                            "trip_id": trip.trip_id,
+                            "route_id": trip.route_id,
+                            "trip_id": interlining_id,
                             "time": seconds_to_time(t_sec + dh_time),
                             "start": False,
                         },
                     ])
+                    vehicles_and_trips[interlining_id] = assigned_vehicles[trip.trip_id]
                 else:
-                    ready_sec = t_sec + 60  # TODO: Change to Config Value
+                    ready_sec = t_sec + interlining_transition_time
                     max_wait_sec = t_sec + max_terminal_sec
             else:
                 ready_sec = t_sec + min_terminal_sec
                 max_wait_sec = t_sec + max_terminal_sec
-            v_id = assigned_vehicles.pop(trip.trip_id)
+            v_id : int = assigned_vehicles.pop(trip.trip_id)
 
             heapq.heappush(available_vehicles[station], (ready_sec, max_wait_sec, v_id))
 
@@ -173,7 +174,7 @@ def build_schedule(
         deadhead_lookup: DeadheadDistanceLookup,
         gtfs,
         config: Config
-) -> dict[str, tuple[int, int]]:
+) -> tuple[pd.DataFrame, dict[str, tuple[int, int]]]:
     min_terminal_sec = config.minimumTerminal * 60
     max_terminal_sec = config.maximumTerminal * 60
 
@@ -195,7 +196,8 @@ def build_schedule(
             "time"
         )
         if len(tasks_on_route) >= 8:
-            vnt, dhr, vi, non_service_sec = schedule_tasks(tasks_on_route, vehicle_id_counter, min_terminal_sec, max_terminal_sec, deadhead_lookup)
+            vnt, dhr, vi, non_service_sec = schedule_tasks(tasks_on_route, vehicle_id_counter, min_terminal_sec, max_terminal_sec, deadhead_lookup,
+                                                           config.interlining_Transition * 60)
             vehicles_and_trips.update(vnt)
             route_vehicle_num[route_name] = [vi - vehicle_id_counter, non_service_sec]
             vehicle_id_counter = vi
@@ -222,5 +224,5 @@ def build_schedule(
     trips.to_csv("sup_trips.csv", index=False)
     vehicle_assignment_df.to_csv("sup_vehicleAssignments.csv", index=False)
 
-    print(f"Total nonoperational time (seconds): {total_nonservice_sec} ({seconds_to_time(total_nonservice_sec)})")
-    return route_vehicle_num
+    #print(f"Total nonoperational time (seconds): {total_nonservice_sec} ({seconds_to_time(total_nonservice_sec)})")
+    return trips, route_vehicle_num

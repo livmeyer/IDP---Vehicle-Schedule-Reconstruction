@@ -1,4 +1,6 @@
 import argparse
+from ftplib import print_line
+
 import gtfs_parser
 
 import Configuration
@@ -10,31 +12,26 @@ import Task_List_Builder
 
 
 def print_message(message: str):
-    print("\n--------------------------------------------------------------")
+    print("-" * 100)
     print(message)
-    print("--------------------------------------------------------------")
 
 
 def create_schedule(config_path: str = 'config.json'):
     # Parse Config
     print_message("Reading Config")
     config = Configuration.load_config(config_path)
-    print(config)
 
     # Parse GTFS
     print_message("Reading GTFS Archive")
     gtfs_data = gtfs_parser.GTFSFactory(config.gtfs_path)
-    print(gtfs_data)
 
     # Parse Depots
     print_message("Reading Depots")
     depots = Depot_Parser.read_depot(config.depot_path)
-    print(depots.head())
 
     # Identify Bus Tasks
     print_message("Identifying Bus Tasks")
     tasks = Task_List_Builder.build_task_list_no_block(gtfs_data, config.date, config.routeTypes)
-    print(tasks.head())
 
     # Identify Deadheading Distances
     print_message("Calculate Deadheading Costs")
@@ -43,11 +40,11 @@ def create_schedule(config_path: str = 'config.json'):
 
     # Construct Vehicle Schedule
     print_message("Calculating Vehicle Schedule")
-    vehicles_line = Scheduler.build_schedule(tasks, deadhead_lookup, gtfs_data, config)
+    trips, vehicles_line = Scheduler.build_schedule(tasks, deadhead_lookup, gtfs_data, config)
 
     # Create Interlining Connections
     print_message("Find suitable Interlining")
-    Interlining.interlining(tasks, gtfs_data, deadhead_lookup, vehicles_line, config)
+    Interlining.interlining(tasks, gtfs_data, deadhead_lookup, vehicles_line, config, trips)
 
 
 if __name__ == '__main__':
