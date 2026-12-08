@@ -1,3 +1,8 @@
+"""
+This project implements a program to reconstruct individual bus routes from public transit timetables
+provided in the General Transit Feed Specification (GTFS) format.
+"""
+
 import argparse
 from ftplib import print_line
 
@@ -17,34 +22,39 @@ def print_message(message: str):
 
 
 def create_schedule(config_path: str = 'config.json'):
-    # Parse Config
+    """
+    Executes the full vehicle scheduling and optional interlining workflow.
+
+    :param config_path: Path to the JSON configuration file
+    """
+    # Load configuration parameters
     print_message("Reading Config")
     config = Configuration.load_config(config_path)
 
-    # Parse GTFS
+    # Load GTFS tables
     print_message("Reading GTFS Archive")
     gtfs_data = gtfs_parser.GTFSFactory(config.gtfs_path)
 
-    # Parse Depots
+    # Load vehicle depot locations
     print_message("Reading Depots")
     depots = Depot_Parser.read_depot(config.depot_path)
 
-    # Identify Bus Tasks
+    # Filter active trips and compile into a list of arrival/departure events
     print_message("Identifying Bus Tasks")
-    tasks = Task_List_Builder.build_task_list_no_block(gtfs_data, config.date, config.routeTypes)
+    tasks = Task_List_Builder.build_task_list(gtfs_data, config)
 
-    # Identify Deadheading Distances
+    # Compute or load the deadhead travel-time matrix
     print_message("Calculate Deadheading Costs")
-    deadhead_lookup = Deadhead_Calculator.calculate_all_deadheads(tasks, depots, gtfs_data, config.generateDeadheadMat, config.api_key,
-                                                                 config.deadheadFile)
+    deadhead_lookup = Deadhead_Calculator.calculate_all_deadheads(tasks, depots, gtfs_data, config)
 
-    # Construct Vehicle Schedule
+    # Build vehicle assignments and depot deadhead trips
     print_message("Calculating Vehicle Schedule")
     trips, vehicles_line = Scheduler.build_schedule(tasks, deadhead_lookup, gtfs_data, config)
 
-    # Create Interlining Connections
-    print_message("Find suitable Interlining")
-    Interlining.interlining(tasks, gtfs_data, deadhead_lookup, vehicles_line, config, trips)
+    # Optionally combine compatible route pairs
+    if config.calculateInterlining:
+        print_message("Find suitable Interlining")
+        Interlining.interlining(tasks, gtfs_data, deadhead_lookup, vehicles_line, config, trips)
 
 
 if __name__ == '__main__':
